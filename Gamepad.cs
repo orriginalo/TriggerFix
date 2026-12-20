@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
+using Nefarius.ViGEm.Client.Targets.Xbox360.Exceptions;
 
 namespace TriggerFix;
 
@@ -60,7 +61,19 @@ internal sealed class VirtualGamepad : IDisposable
         }
     }
 
-    public int Slot => target.UserIndex;
+    public bool TryGetSlot(out int slot)
+    {
+        try
+        {
+            slot = target.UserIndex;
+            return true;
+        }
+        catch (Xbox360UserIndexNotReportedException)
+        {
+            slot = -1;
+            return false;
+        }
+    }
 
     public void Copy(GamepadState input, byte left, byte right, int sourceSlot)
     {

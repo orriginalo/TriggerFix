@@ -15,6 +15,7 @@ internal sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 12 };
     private readonly NotifyIcon tray;
     private VirtualGamepad? output;
+    private Stopwatch? connecting;
     private (TriggerPanel Panel, Calibration Job)? calibration;
     private int sourceSlot = -1;
     private int controllerMask = -1;
@@ -149,6 +150,29 @@ internal sealed class MainForm : Form
             return;
         try
         {
+            if (connecting != null)
+            {
+                if (!output.TryGetSlot(out int virtualSlot) || !XInput.Read(virtualSlot, out _))
+                {
+                    if (connecting.Elapsed >= TimeSpan.FromSeconds(4))
+                    {
+                        StopOutput();
+                        status.Text = "Windows не назначила слот виртуальному Xbox. Освободите один слот XInput и попробуйте снова.";
+                    }
+                    return;
+                }
+
+                if (virtualSlot == sourceSlot)
+                {
+                    StopOutput();
+                    status.Text = "Исходный геймпад сменил слот. Подключите его и снова включите коррекцию.";
+                    return;
+                }
+
+                connecting = null;
+                status.Text = "Коррекция включена. Можно запускать игру.";
+                RefreshControls();
+            }
             output.Copy(raw, left.Range.Apply(raw.LeftTrigger), right.Range.Apply(raw.RightTrigger), slot);
         }
         catch (Exception ex)
@@ -203,9 +227,8 @@ internal sealed class MainForm : Form
         try
         {
             output = new VirtualGamepad();
-            if (output.Slot == sourceSlot)
-                throw new InvalidOperationException("Виртуальный контроллер занял слот исходного геймпада.");
-            status.Text = "Коррекция включена. Можно запускать игру.";
+            connecting = Stopwatch.StartNew();
+            status.Text = "Подключение виртуального геймпада…";
         }
         catch (Exception ex)
         {
@@ -221,11 +244,13 @@ internal sealed class MainForm : Form
         output = null;
         if (previous != null)
         {
-            XInput.Rumble(sourceSlot, 0, 0);
+            if (connecting == null)
+                XInput.Rumble(sourceSlot, 0, 0);
             try { previous.Dispose(); }
             catch (Exception ex) { Debug.WriteLine(ex); }
             controllerMask = -1;
         }
+        connecting = null;
         sourceSlot = -1;
         RefreshControls();
     }
@@ -281,7 +306,8 @@ internal sealed class MainForm : Form
     {
         bool selected = sources.SelectedItem is Source;
         toggle.Enabled = !installing && !restartRequired && busReady && selected;
-        toggle.Text = output == null ? "Включить коррекцию" : "Выключить коррекцию";
+        toggle.Text = connecting != null ? "Отменить подключение"
+            : output == null ? "Включить коррекцию" : "Выключить коррекцию";
         sources.Enabled = output == null && !installing && calibration == null;
         bus.Visible = !busReady;
         bus.Enabled = !installing && !restartRequired;
